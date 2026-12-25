@@ -32,7 +32,7 @@
 @interface RFDebugOverlay : NSObject
 @property (nonatomic, strong) UIWindow *overlayWindow;
 @property (nonatomic, strong) UITextView *logView;
-@property (nonatomic, strong) UIButton *copyLogsButton;
+@property (nonatomic, strong, getter=logsCopyButton) UIButton *copyLogsButton;
 @property (nonatomic, strong) NSMutableArray<NSString *> *lines;
 @property (nonatomic, strong) NSLock *lock;
 + (instancetype)shared;
