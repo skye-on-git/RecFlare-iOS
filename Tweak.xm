@@ -1,4 +1,3 @@
-#import <UIKit/UIKit.h>
 #import <Foundation/Foundation.h>
 #import <Security/Security.h>
 #import <objc/runtime.h>
@@ -27,18 +26,7 @@
 #define RF_CLIENT_BUILD @"20260323"
 #endif
 
-#pragma mark - Overlay & Log State
-
-@interface RFDebugOverlay : NSObject
-@property (nonatomic, strong) UIWindow *overlayWindow;
-@property (nonatomic, strong) UITextView *logView;
-@property (nonatomic, strong, getter=logsCopyButton) UIButton *copyLogsButton;
-@property (nonatomic, strong) NSMutableArray<NSString *> *lines;
-@property (nonatomic, strong) NSLock *lock;
-+ (instancetype)shared;
-- (void)appendLine:(NSString *)line;
-- (NSString *)allLogsText;
-@end
+#pragma mark - Disk & NSLog Logging
 
 static NSString *RFLogPath(void) {
     NSArray *paths = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
@@ -80,155 +68,7 @@ static void RFLog(NSString *fmt, ...) {
 
     NSLog(@"[RecFlare] %@", msg);
     RFAppendDiskLog(msg);
-    [[RFDebugOverlay shared] appendLine:msg];
 }
-
-@implementation RFDebugOverlay
-
-+ (instancetype)shared {
-    static RFDebugOverlay *instance = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        instance = [[RFDebugOverlay alloc] init];
-    });
-    return instance;
-}
-
-- (instancetype)init {
-    self = [super init];
-    if (self) {
-        _lines = [NSMutableArray array];
-        _lock = [[NSLock alloc] init];
-    }
-    return self;
-}
-
-- (void)appendLine:(NSString *)line {
-    if (!line.length) return;
-    [_lock lock];
-    [_lines addObject:line];
-    if (_lines.count > 150) {
-        [_lines removeObjectsInRange:NSMakeRange(0, _lines.count - 150)];
-    }
-    NSString *joined = [_lines componentsJoinedByString:@"\n"];
-    [_lock unlock];
-
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [self ensureMounted];
-        self.logView.text = joined;
-        if (joined.length > 0) {
-            NSRange bottom = NSMakeRange(joined.length - 1, 1);
-            [self.logView scrollRangeToVisible:bottom];
-        }
-    });
-}
-
-- (NSString *)allLogsText {
-    [_lock lock];
-    NSString *joined = [_lines componentsJoinedByString:@"\n"];
-    [_lock unlock];
-    return joined ?: @"";
-}
-
-- (void)ensureMounted {
-    if (self.overlayWindow) return;
-
-    UIWindowScene *activeScene = nil;
-    for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-        if ([scene isKindOfClass:[UIWindowScene class]] &&
-            (scene.activationState == UISceneActivationStateForegroundActive ||
-             scene.activationState == UISceneActivationStateForegroundInactive)) {
-            activeScene = (UIWindowScene *)scene;
-            break;
-        }
-    }
-
-    UIWindow *win = activeScene
-        ? [[UIWindow alloc] initWithWindowScene:activeScene]
-        : [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
-    win.windowLevel = UIWindowLevelStatusBar + 100;
-    win.backgroundColor = [UIColor clearColor];
-    win.userInteractionEnabled = YES;
-
-    UIViewController *vc = [[UIViewController alloc] init];
-    vc.view.backgroundColor = [UIColor clearColor];
-    win.rootViewController = vc;
-
-    CGFloat screenW = win.bounds.size.width;
-    CGFloat boxW = MIN(400.0, MAX(265.0, screenW * 0.44));
-    CGFloat boxH = 204.0;
-    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(screenW - boxW - 14.0, 14.0, boxW, boxH)];
-    card.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleBottomMargin;
-    card.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.86];
-    card.layer.cornerRadius = 10.0;
-    card.layer.borderWidth = 1.0;
-    card.layer.borderColor = [[UIColor whiteColor] colorWithAlphaComponent:0.16].CGColor;
-    card.clipsToBounds = YES;
-    [vc.view addSubview:card];
-
-    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(10.0, 8.0, boxW - 155.0, 18.0)];
-    title.text = @"RecFlare Redirect";
-    title.textColor = [UIColor whiteColor];
-    title.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightSemibold];
-    [card addSubview:title];
-
-    UIButton *copyBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    copyBtn.frame = CGRectMake(boxW - 140.0, 7.0, 56.0, 20.0);
-    [copyBtn setTitle:@"Copy" forState:UIControlStateNormal];
-    copyBtn.titleLabel.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightBold];
-    [copyBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    copyBtn.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.14];
-    copyBtn.layer.cornerRadius = 5.0;
-    [copyBtn addTarget:self action:@selector(copyLogsTapped) forControlEvents:UIControlEventTouchUpInside];
-    [card addSubview:copyBtn];
-    self.copyLogsButton = copyBtn;
-
-    UILabel *badge = [[UILabel alloc] initWithFrame:CGRectMake(boxW - 78.0, 7.0, 68.0, 20.0)];
-    badge.text = @"API ONLY";
-    badge.textAlignment = NSTextAlignmentCenter;
-    badge.textColor = [UIColor colorWithRed:0.35 green:0.95 blue:0.65 alpha:1.0];
-    badge.font = [UIFont monospacedSystemFontOfSize:9.5 weight:UIFontWeightBold];
-    badge.backgroundColor = [badge.textColor colorWithAlphaComponent:0.16];
-    badge.layer.cornerRadius = 5.0;
-    badge.clipsToBounds = YES;
-    [card addSubview:badge];
-
-    UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(10.0, 27.0, boxW - 20.0, 14.0)];
-    sub.text = [NSString stringWithFormat:@"api/ns -> recflare.net | ver %@", RF_CLIENT_VERSION];
-    sub.textColor = [[UIColor whiteColor] colorWithAlphaComponent:0.68];
-    sub.font = [UIFont monospacedSystemFontOfSize:9.5 weight:UIFontWeightRegular];
-    [card addSubview:sub];
-
-    UIView *divider = [[UIView alloc] initWithFrame:CGRectMake(0.0, 45.0, boxW, 1.0)];
-    divider.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.12];
-    [card addSubview:divider];
-
-    UITextView *tv = [[UITextView alloc] initWithFrame:CGRectMake(8.0, 49.0, boxW - 16.0, boxH - 55.0)];
-    tv.editable = NO;
-    tv.selectable = NO;
-    tv.backgroundColor = [UIColor clearColor];
-    tv.textColor = [UIColor colorWithRed:0.86 green:0.90 blue:0.95 alpha:1.0];
-    tv.font = [UIFont monospacedSystemFontOfSize:9.2 weight:UIFontWeightRegular];
-    tv.textContainerInset = UIEdgeInsetsZero;
-    tv.textContainer.lineFragmentPadding = 0.0;
-    [card addSubview:tv];
-    self.logView = tv;
-
-    win.hidden = NO;
-    self.overlayWindow = win;
-}
-
-- (void)copyLogsTapped {
-    NSString *text = [self allLogsText];
-    [UIPasteboard generalPasteboard].string = text;
-    [self.copyLogsButton setTitle:@"Copied" forState:UIControlStateNormal];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        [self.copyLogsButton setTitle:@"Copy" forState:UIControlStateNormal];
-    });
-}
-
-@end
 
 #pragma mark - API-Only Host & Version Query Rewriting
 
@@ -504,9 +344,5 @@ static void RecFlareInit(void) {
                         (IMP)hook_Session_dataTaskWithRequest_comp,
                         (IMP *)&orig_Session_dataTaskWithRequest_comp);
         _dyld_register_func_for_add_image(DyldImageAdded);
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
-            [[RFDebugOverlay shared] ensureMounted];
-        });
     }
 }
