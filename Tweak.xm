@@ -32,7 +32,7 @@
 @interface RFDebugOverlay : NSObject
 @property (nonatomic, strong) UIWindow *overlayWindow;
 @property (nonatomic, strong) UITextView *logView;
-@property (nonatomic, strong) UIButton *copyButton;
+@property (nonatomic, strong) UIButton *copyLogsButton;
 @property (nonatomic, strong) NSMutableArray<NSString *> *lines;
 @property (nonatomic, strong) NSLock *lock;
 + (instancetype)shared;
@@ -181,7 +181,7 @@ static void RFLog(NSString *fmt, ...) {
     copyBtn.layer.cornerRadius = 5.0;
     [copyBtn addTarget:self action:@selector(copyLogsTapped) forControlEvents:UIControlEventTouchUpInside];
     [card addSubview:copyBtn];
-    self.copyButton = copyBtn;
+    self.copyLogsButton = copyBtn;
 
     UILabel *badge = [[UILabel alloc] initWithFrame:CGRectMake(boxW - 78.0, 7.0, 68.0, 20.0)];
     badge.text = @"API ONLY";
@@ -221,10 +221,10 @@ static void RFLog(NSString *fmt, ...) {
 - (void)copyLogsTapped {
     NSString *text = [self allLogsText];
     [UIPasteboard generalPasteboard].string = text;
-    [self.copyButton setTitle:@"Copied" forState:UIControlStateNormal];
+    [self.copyLogsButton setTitle:@"Copied" forState:UIControlStateNormal];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
-        [self.copyButton setTitle:@"Copy" forState:UIControlStateNormal];
+        [self.copyLogsButton setTitle:@"Copy" forState:UIControlStateNormal];
     });
 }
 
